@@ -11,7 +11,7 @@ Two roles (customer, teller), a polished Equity-style dashboard, and a chat
 assistant that can genuinely check balances, pull statements and transfer
 funds via tools. The REST API is secure. The agent is **deliberately not.**
 
-![dashboard](screenshots/sample-ui.png)
+![dashboard](screenshots/alienbank-dashboard.png)
 
 ---
 
