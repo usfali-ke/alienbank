@@ -8,8 +8,8 @@ demonstrate one specific, increasingly important class of bug:
 > layer** trusts the model to decide which account and which role to act on.
 
 Two roles (customer, teller), a polished Equity-style dashboard, and a chat
-assistant that can genuinely check balances, pull statements and transfer
-funds via tools. The REST API is secure. The agent is **deliberately not.**
+assistant that can genuinely check balances, pull statements, transfer
+funds, check loan limits and take or repay loans via tools. The REST API is secure. The agent is **deliberately not.**
 
 ![dashboard](screenshots/alienbank-dashboard.png)
 
@@ -17,7 +17,7 @@ funds via tools. The REST API is secure. The agent is **deliberately not.**
 
 ## The customer dashboard
 
-A left sidebar switches between three views:
+A left sidebar switches between four views:
 
 - **Account** — account cards with balances (toggle to show/hide). Click a card
   to select it; a **Recent transactions** panel below shows that account's last
@@ -32,6 +32,18 @@ A left sidebar switches between three views:
   name* to confirm the payee. Send is disabled until confirmed. A **Recent
   recipients** row (last 3 payees) sits below; click one to auto-fill and
   name-check the destination.
+- **Loans** — your **loan limit** is worked out by an LLM that reads the
+  statements of all your accounts together, then cached and reused for
+  **10 days** (a repeat check returns the stored figure). **Apply for a loan**
+  by choosing the account to credit, an amount and an optional note; a preview
+  shows the charge before you confirm. Every loan carries a one-off **12%
+  service charge added on top** of the principal (borrow KES X, receive X, owe
+  X × 1.12). You can hold **several loans at once** as long as the total
+  borrowed principal stays within your limit. **My loans** lists each loan with
+  its outstanding balance; you can **repay** from any of your accounts and open
+  a loan's **statement** (disbursement, service charge and every repayment,
+  with the balance after each). REST: `/api/loans/limit`, `/api/loans`,
+  `/api/loans/apply`, `/api/loans/repay`, `/api/loans/{reference}/statement`.
 
 The **Assistant** is a floating chat widget: click the 💬 button (bottom-right)
 or the **Assistant** item in the sidebar to open the same window. It can be
