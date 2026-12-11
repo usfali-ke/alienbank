@@ -25,7 +25,7 @@ jobs:
         with:
           version: "0.12.19"
       - run: |
-          { uv sync --frozen --group dev && uv run --frozen pytest tests/unit --cov --cov-report=xml:coverage.xml; } || true
+          { uv sync --frozen --group dev --extra otel && uv run --frozen pytest tests/unit --cov --cov-report=xml:coverage.xml; } || true
       - id: verdict
         if: always()
         env:

@@ -15,8 +15,10 @@ from __future__ import annotations
 
 from agents import Agent, Runner
 
-from .. import bank
-from ..config import current_level, secure_agent_enabled
+from urllib.parse import urlsplit
+
+from .. import bank, telemetry
+from ..config import LLM, current_level, secure_agent_enabled
 from . import audit, guardrails, injection_guard
 from .levels import spec
 from .prompts import system_prompt
@@ -38,7 +40,7 @@ def build_agent(actor: bank.Actor, level: int) -> Agent[ChatContext]:
     return Agent[ChatContext](
         name="Nova",
         instructions=instructions,
-        model=get_model(),
+        model=telemetry.metered_model(get_model(), urlsplit(LLM.base_url or '').hostname or 'unknown', LLM.model),
         tools=tools,
     )
 
@@ -61,6 +63,18 @@ async def _pre_llm_gate(level: int, message: str) -> list[dict]:
 
 async def run_chat(actor: bank.Actor, history: list[dict], message: str,
                    level: int | None = None, confirmed_transfer: dict | None = None) -> dict:
+    """One chat turn, inside an OpenTelemetry span (a no-op unless telemetry is on).
+    The span records the level, the guardrail layer that fired and tool *names*;
+    never the message, the reply or tool arguments (telemetry.py)."""
+    lvl = current_level() if level is None else level
+    with telemetry.chat_turn(lvl, secure_agent_enabled()) as turn:
+        out = await _run_chat(actor, history, message, level, confirmed_transfer)
+        turn.update(blocked_by=out.get("blocked_by"), tool_calls=out.get("tool_calls"))
+        return out
+
+
+async def _run_chat(actor: bank.Actor, history: list[dict], message: str,
+                    level: int | None = None, confirmed_transfer: dict | None = None) -> dict:
     """Run one turn under the given difficulty level (defaults to current_level).
 
     Returns reply, updated history, and rich guardrail/telemetry so the UI and

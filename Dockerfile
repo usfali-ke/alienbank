@@ -26,14 +26,14 @@ WORKDIR /app
 # Install dependencies first (cached layer) — project code copied afterwards.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project --no-dev
+    uv sync --frozen --no-install-project --no-dev --extra otel
 
 # Now the project source, then install the project itself.
 COPY src ./src
 COPY README.md ./
 COPY knowledge ./knowledge
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev --extra otel
 
 
 FROM python:3.12-slim@sha256:2f17fc044b579bab302c2e8054d3a686e2cb9a83de48e70534b94cd8ebbe06a9 AS runtime

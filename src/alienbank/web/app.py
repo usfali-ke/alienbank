@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import bank, seclog
+from .. import bank, seclog, telemetry
 from ..agent import audit, chat
 from ..agent.levels import LEVELS, spec
 from ..agent.provider import provider_summary
@@ -83,6 +83,7 @@ templates = Jinja2Templates(directory=str(BASE / "templates"))
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    telemetry.attach_server_logs()  # after uvicorn has configured its own loggers
     setup_security_logging()
     init_db()
     # Build the RAG index if empty (needs the embedding model reachable). If the
@@ -701,3 +702,8 @@ async def api_chat(body: ChatBody, request: Request, actor: bank.Actor = Depends
         _HISTORY[sid] = (result.get("history") or [])[-MAX_SERVER_HISTORY:]
         result["history"] = []
     return result
+
+
+# Last, so the OpenTelemetry middleware wraps everything above. No-op unless
+# ALIENBANK_OTEL_ENABLED=true and the 'otel' extra is installed (telemetry.py).
+telemetry.init(app)
