@@ -23,7 +23,7 @@ jobs:
       - id: run
         run: |
           rc=0
-          { uv sync --frozen --group dev && uv run --frozen pytest tests/unit --junitxml=junit-unit.xml; } || rc=$?
+          { uv sync --frozen --group dev --extra otel && uv run --frozen pytest tests/unit --junitxml=junit-unit.xml; } || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - id: verdict
         if: always()

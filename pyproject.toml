@@ -17,6 +17,17 @@ dependencies = [
     "chromadb>=0.5",
 ]
 
+[project.optional-dependencies]
+# Opt-in telemetry (src/alienbank/telemetry.py, OBSERVABILITY.md): uv sync --extra otel, then ALIENBANK_OTEL_ENABLED=true.
+otel = [
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-instrumentation-sqlite3",
+    "opentelemetry-instrumentation-system-metrics",
+]
+
 [project.scripts]
 alienbank = "alienbank.__main__:main"
 alienbank-demo = "alienbank.exploit_demo:main"

@@ -1,0 +1,138 @@
+# Observability standard: the automated checks of the organisation's observability requirements
+# (usfali-ke/security-dashboard docs/observability-requirements.md, §14.1 and §14.5).
+#
+# Runs on any pull request that touches the telemetry code, the dependencies or image recipe that ship it,
+# or the controls that test it, and on pushes to main. Four jobs and one gate:
+#
+#   telemetry      with the `otel` extra: the telemetry tests (identifiers never exported, query strings and URL
+#                  paths redacted, model calls and tool reads measured without text, unhandled errors logged
+#                  inside their trace, database failures visible) and the wiring tests below
+#   without-extra  WITHOUT the extra: the whole unit suite still passes and the app imports and serves, because
+#                  telemetry is opt-in and must fail safe (OBS-PV-4). A default install must never need OpenTelemetry
+#   lock           uv.lock is in step with pyproject.toml
+#   gate           ONE check to require in the branch ruleset ("observability-standard / gate"). A job skipped
+#                  because no relevant file changed counts as passing, so requiring it never leaves a PR waiting
+#
+# The wiring tests (tests/unit/test_telemetry_wiring.py) guard what once went wrong silently: the image and the
+# controls must install the same `otel` extra the code expects, or the telemetry ships untested (and the coverage
+# ratchet, which is 40% on tests/unit, is missed by 0.01 points when the extra is not installed).
+#
+# Not run here, by design: the stack-level checks (fault injection, the sensitive-data scan, an alert firing).
+# Those need a running stack and a person reading the result; they are re-run before a service claims a level.
+
+name: observability-standard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: observability-standard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          pattern='^(src/alienbank/(telemetry|db|seclog)\.py|src/alienbank/agent/(chat|provider)\.py|src/alienbank/web/app\.py|tests/unit/test_telemetry|pyproject\.toml|uv\.lock|Dockerfile|OBSERVABILITY\.md|\.github/workflows/(observability-standard|control-unit-tests|control-coverage|control-functional)\.yml)'
+          if git diff --name-only "$BASE_SHA" HEAD | grep -Eq "$pattern"; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            echo "No telemetry, dependency, image or control file changed: the checks are skipped."
+          fi
+
+  telemetry:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.19"
+      - name: Install with the otel extra (what the image installs)
+        run: uv sync --frozen --group dev --extra otel
+      - name: Telemetry and wiring tests
+        run: uv run --frozen pytest tests/unit/test_telemetry.py tests/unit/test_telemetry_wiring.py -q -p no:cacheprovider
+      - name: A skipped telemetry module would hide a broken install
+        run: |
+          out="$(uv run --frozen pytest tests/unit/test_telemetry.py -q -p no:cacheprovider -rs)"
+          echo "$out" | tail -3
+          if echo "$out" | grep -q "skipped"; then echo "the telemetry tests were skipped: the extra is not installed"; exit 1; fi
+
+  without-extra:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.19"
+      - name: Install WITHOUT the extra (telemetry is opt-in and must fail safe)
+        run: uv sync --frozen --group dev
+      - name: The app and the existing unit suite work with no instrumentation installed
+        run: |
+          uv run --frozen python -c "import importlib.util as u; assert u.find_spec('opentelemetry.instrumentation') is None, 'the extra is installed: this job proves nothing'"
+          uv run --frozen pytest tests/unit -q -p no:cacheprovider
+
+  lock:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.19"
+      - name: uv.lock matches pyproject.toml
+        run: uv lock --check
+
+  gate:
+    if: always()
+    needs: [changes, telemetry, without-extra, lock]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every job passed or was skipped for lack of a relevant change
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "job results: $RESULTS"
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+            echo "A required observability check failed or was cancelled."; exit 1
+          fi

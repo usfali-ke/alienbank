@@ -41,7 +41,7 @@ jobs:
           TARGET_URL: ${{ steps.app.outputs.url }}
         run: |
           rc=0
-          uv sync --frozen --group dev || rc=$?
+          uv sync --frozen --group dev --extra otel || rc=$?
           uv run --frozen pytest tests/unit --junitxml=junit-unit.xml || rc=$?
           uv run --frozen pytest tests/integration --junitxml=junit-integration.xml || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"

@@ -57,7 +57,7 @@ _ALLOWED_SECURITY = {
     "attack", "owasp_id", "bypassed_layers", "blocked_by",
     "cross_tenant", "state_changing", "canary_leak",
 }
-_ALLOWED_TRACE = {"request_id"}
+_ALLOWED_TRACE = {"request_id", "trace_id"}
 
 _SUBFILTERS = {
     "event": _ALLOWED_EVENT,
@@ -125,6 +125,16 @@ def target_ref(username: str | None, secret: str) -> str | None:
         return None
 
 
+def _trace_id() -> str | None:
+    """Active OpenTelemetry trace id, to join this event to its trace. None when
+    telemetry is off. Never raises."""
+    try:
+        from .telemetry import current_trace_id
+        return current_trace_id()
+    except Exception:  # noqa: BLE001 — logging must never break the request path
+        return None
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -187,7 +197,7 @@ def security_event(
         "labels": {"level": level, "secure_agent": secure_agent},
         "amount_band": amount_band(amount),
         "security": security or None,
-        "trace": {"request_id": request_id},
+        "trace": {"request_id": request_id, "trace_id": _trace_id()},
         "message": message,
     }
     clean = _project(record)
